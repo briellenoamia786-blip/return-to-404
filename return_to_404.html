@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>回溯至404</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400&family=Zhi+Mang+Xing&family=JetBrains+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f0ece4;          /* slightly cooler, lighter paper */
+  --ink:#2a2520; --ink-mid:#4a4540;
+  --ink-faint:#9a9088;
+  --void:#d6d2cc;           /* overcast light — the "荒野" sky */
+  --crack:#5a4a3a;
+  --red:#c0392b; --red-a:rgba(192,57,43,.5);
+  --blue:#3d6b8a;           /* de-saturated monitor blue */
+  --blue-a:rgba(61,107,138,.6);
+  --blue-dim:rgba(61,107,138,.35);
+}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+html,body{width:100%;height:100%;overflow:hidden;background:#d6d2cc;
+  font-family:'Noto Serif SC','STSong',serif;
+  -webkit-user-select:none;user-select:none;touch-action:none;}
+/* fingerprint canvas replaces SVG noise */
+#fp-canvas{position:fixed;inset:0;z-index:2;pointer-events:none;
+  mix-blend-mode:multiply;opacity:.55;}
+.bg{position:fixed;inset:0;z-index:0;
+  background:
+    radial-gradient(ellipse 120% 60% at 50% 0%,rgba(200,210,218,.45),transparent 65%),
+    radial-gradient(ellipse 80% 80% at 20% 80%,rgba(180,185,190,.2),transparent 60%),
+    #d6d2cc;}
+.bg::after{display:none;}
+
+/* geometric overlay SVG */
+#geo{position:fixed;inset:0;z-index:1;pointer-events:none;width:100%;height:100%;}
+
+/* pages */
+.page{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;padding:20px;transition:opacity .9s;}
+.page.hidden{opacity:0;pointer-events:none;}
+
+
+/* input card */
+.letter-wrap{position:relative;width:100%;max-width:400px;height:72vh;max-height:560px;
+  filter:drop-shadow(0 10px 36px rgba(80,90,100,.18));animation:emerge 1.2s ease forwards;}
+#input-card{width:100%;height:100%;background:#f4f2f0;padding:40px 38px 20px;
+  display:flex;flex-direction:column;position:relative;overflow:hidden;}
+#input-card::before{content:'';position:absolute;inset:0;pointer-events:none;
+  background-image:repeating-linear-gradient(transparent,transparent 27px,rgba(42,37,32,.07) 27px,rgba(42,37,32,.07) 28px);
+  background-position:0 66px;}
+#input-card::after{content:'';position:absolute;top:0;bottom:0;left:62px;width:1px;
+  background:rgba(180,60,60,.13);pointer-events:none;}
+/* marble overlay on input card */
+#marble-overlay{position:absolute;inset:0;pointer-events:none;z-index:1;
+  mix-blend-mode:multiply;opacity:.18;}
+.letter-date{font-size:10.5px;color:var(--blue);letter-spacing:.16em;margin-bottom:20px;padding-left:18px;font-weight:300;}
+.dt-flk1{animation:dt1 7.3s linear infinite;}
+.dt-flk2{animation:dt2 4.1s linear 0.6s infinite;}
+.dt-stable{opacity:.75;}
+/* dt1: year — long slow drift with two sharp dropout events */
+@keyframes dt1{
+  0%{opacity:.82;}4%{opacity:.82;}
+  5%{opacity:.04;}6%{opacity:.78;}
+  7%{opacity:.78;}22%{opacity:.72;}
+  23%{opacity:.06;}23.5%{opacity:.8;}
+  50%{opacity:.78;}51%{opacity:.78;}
+  74%{opacity:.78;}75%{opacity:.03;}75.8%{opacity:.82;}
+  100%{opacity:.82;}
+}
+/* dt2: day — shorter cycle, three quick stutters at uneven intervals */
+@keyframes dt2{
+  0%{opacity:.78;}
+  8%{opacity:.06;}8.6%{opacity:.8;}
+  9%{opacity:.8;}31%{opacity:.72;}
+  32%{opacity:.05;}32.4%{opacity:.78;}
+  60%{opacity:.75;}61%{opacity:.78;}
+  88%{opacity:.06;}88.8%{opacity:.82;}
+  100%{opacity:.78;}
+}
+.date-rest{opacity:.7;}
+.date-year{opacity:.75;animation:yr-flk 5s ease-in-out infinite;}
+@keyframes yr-flk{
+  0%,100%{opacity:.75;}
+  12%{opacity:.06;}14%{opacity:.8;}
+  55%{opacity:.7;}
+  80%{opacity:.1;}82%{opacity:.75;}
+}
+#input-box{flex:1;border:none;outline:none;background:transparent;
+  font-family:'Noto Serif SC','STSong',serif;font-size:15px;line-height:28px;
+  color:var(--ink);resize:none;padding-left:18px;
+  -webkit-user-select:text;user-select:text;caret-color:var(--blue);}
+#input-box::placeholder{color:var(--ink-faint);font-weight:300;opacity:.55;}
+.letter-bottom{display:flex;align-items:center;justify-content:space-between;
+  padding:10px 0 0 18px;border-top:1px solid rgba(42,37,32,.08);margin-top:8px;flex-shrink:0;}
+.char-counter{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.08em;
+  color:var(--blue);opacity:.65;transition:color .3s;}
+.char-counter.warn{color:#b5651d;}.char-counter.over{color:var(--red);}
+.commit-btn{background:none;border:none;cursor:pointer;display:flex;align-items:center;gap:9px;
+  color:var(--ink-mid);font-family:'Noto Serif SC',serif;font-size:11.5px;letter-spacing:.28em;
+  padding:6px 0;position:relative;transition:opacity .3s;}
+.commit-btn::after{content:'';position:absolute;bottom:4px;left:0;right:0;height:1px;
+  background:var(--ink-mid);transform:scaleX(0);transform-origin:left;transition:transform .3s;}
+.commit-btn:hover::after{transform:scaleX(1);}.commit-btn:hover{opacity:.65;}
+.commit-btn:disabled{opacity:.28;cursor:default;}
+.btn-arrow{width:16px;height:1px;background:var(--ink-mid);position:relative;transition:width .3s;}
+.btn-arrow::after{content:'';position:absolute;right:0;top:-3px;width:6px;height:6px;
+  border-right:1px solid var(--ink-mid);border-top:1px solid var(--ink-mid);transform:rotate(45deg);}
+.commit-btn:hover .btn-arrow{width:22px;}
+.loading-msg{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:200;
+  font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.3em;
+  color:var(--blue);opacity:0;pointer-events:none;white-space:nowrap;transition:opacity .4s;}
+.loading-msg.show{opacity:.65;}
+.ld-flk{animation:ld-f 2.7s linear infinite;}
+@keyframes ld-f{
+  0%{opacity:1;}9%{opacity:.03;}9.6%{opacity:.9;}
+  10%{opacity:.9;}28%{opacity:1;}
+  29%{opacity:.06;}29.8%{opacity:.95;}
+  60%{opacity:.95;}61%{opacity:.95;}
+  62%{opacity:.02;}62.4%{opacity:1;}
+  85%{opacity:.9;}86%{opacity:.9;}
+  87%{opacity:.05;}87.5%{opacity:1;}
+  100%{opacity:1;}
+}
+.ld-object{opacity:0;transition:opacity .4s;}
+@keyframes sys-flk{
+  0%{opacity:.65;}9%{opacity:.04;}11%{opacity:.7;}
+  38%{opacity:.6;}72%{opacity:.6;}
+  80%{opacity:.06;}82%{opacity:.65;}100%{opacity:.6;}
+}
+
+/* ══════════════════════════════════════════════════
+   SHATTER PAGE STRUCTURE
+
+   #paper-stage  ← position:relative, overflow:hidden, IS the click target
+     .fragment   ← clipped paper pieces (z:1)
+     #ann-canvas ← SVG overlay, pointer-events:none, overflow:visible (z:2)
+                   draws lines that may extend slightly outside
+     .ann-box    ← positioned div boxes (z:3, inside paper bounds)
+     .ann-label  ← positioned text labels (z:3, inside paper bounds)
+     #shard-pool ← exploded pieces during fall animation (z:4)
+══════════════════════════════════════════════════ */
+#paper-stage{
+  position:relative;
+  width:100%;max-width:400px;height:72vh;max-height:560px;
+  overflow:hidden;          /* keeps clipPath % coords correct */
+  cursor:crosshair;
+  filter:drop-shadow(0 12px 40px rgba(80,90,100,.22));
+}
+
+/* fragments */
+.fragment{position:absolute;inset:0;background:#f4f2f0;
+  padding:40px 38px 28px;overflow:hidden;will-change:transform;
+  transition:transform .55s cubic-bezier(.23,1,.32,1);}
+.fragment::before{content:'';position:absolute;inset:0;pointer-events:none;
+  background-image:repeating-linear-gradient(transparent,transparent 27px,rgba(42,37,32,.07) 27px,rgba(42,37,32,.07) 28px);
+  background-position:0 66px;}
+.fragment::after{content:'';position:absolute;top:0;bottom:0;left:62px;width:1px;
+  background:rgba(180,60,60,.1);pointer-events:none;}
+/* paper-specific grain — layered on top of fragment, gives aged print feel */
+.fragment .paper-grain{
+  position:absolute;inset:0;pointer-events:none;z-index:2;
+  opacity:1; /* canvas draws opaque marble veins */
+}
+.fragment .paper-grain canvas{
+  position:absolute;inset:0;width:100%;height:100%;
+  mix-blend-mode:multiply;opacity:.18;
+}
+.text-content{color:var(--ink);font-size:15px;line-height:28px;
+  white-space:pre-wrap;word-wrap:break-word;pointer-events:none;
+  padding-left:18px;font-weight:300;opacity:.82;}
+
+/* SVG annotation canvas — sits above fragments, overflow:visible for diagonal lines */
+#ann-canvas{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:visible;}
+
+/* annotation boxes — inside paper bounds */
+.ann-box{position:absolute;z-index:3;pointer-events:none;border:1px solid var(--red-a);}
+.ann-box::before,.ann-box::after{content:'';position:absolute;width:5px;height:5px;}
+.ann-box::before{top:-1px;left:-1px;border-top:1px solid var(--red);border-left:1px solid var(--red);}
+.ann-box::after{bottom:-1px;right:-1px;border-bottom:1px solid var(--red);border-right:1px solid var(--red);}
+
+/* labels — inside paper bounds */
+.ann-label{position:absolute;z-index:3;pointer-events:none;
+  font-family:'JetBrains Mono',monospace;font-size:8px;letter-spacing:.14em;
+  color:var(--red);white-space:nowrap;line-height:1;}
+
+/* flicker animation for groups */
+.ann-grp{position:absolute;inset:0;pointer-events:none;}
+.ann-grp.flicker .ann-box,
+.ann-grp.flicker .ann-label,
+.ann-grp.flicker .ann-line{
+  animation:flk var(--fd,1.8s) ease-in-out var(--dl,0s) infinite;
+}
+@keyframes flk{
+  0%,100%{opacity:1;}17%{opacity:.08;}19%{opacity:.9;}
+  47%{opacity:1;}66%{opacity:.1;}68%{opacity:.85;}
+}
+
+/* shard pool */
+#shard-pool{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:visible;}
+.shard{position:absolute;background:var(--red);pointer-events:none;}
+.shard.fly{animation:sfly var(--dur,.5s) ease-in forwards;}
+@keyframes sfly{0%{opacity:.85;}100%{opacity:0;transform:translate(var(--fx,0px),var(--fy,60px)) rotate(var(--frot,0deg));}}
+.char-wrap{position:absolute;pointer-events:none;white-space:nowrap;}
+.ch{display:inline-block;font-family:'Noto Serif SC',serif;font-size:9px;color:var(--red);}
+.ch.shake{animation:chshk .1s ease var(--dl,0s) infinite alternate;}
+@keyframes chshk{from{transform:translate(0,0) rotate(0deg);}to{transform:translate(var(--sx,2px),var(--sy,1px)) rotate(var(--sr,2deg));}}
+
+/* void/hint/reset */
+#void-overlay{position:fixed;inset:0;z-index:5;background:#b0aaa2;opacity:0;
+  pointer-events:none;transition:opacity 1.4s ease;}
+.hint{margin-top:20px;font-size:10px;letter-spacing:.3em;color:var(--blue);opacity:0;
+  transition:opacity 1s ease .6s;text-align:center;font-family:'JetBrains Mono',monospace;}
+.hint.show{opacity:.36;}
+.reset-link{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:20;
+  font-size:10px;letter-spacing:.3em;color:var(--blue);opacity:0;cursor:pointer;
+  transition:opacity .6s;border-bottom:1px solid transparent;font-family:'JetBrains Mono',monospace;}
+.reset-link:hover{border-bottom-color:var(--blue);}.reset-link.show{opacity:.3;}
+@keyframes emerge{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}}
+@media(max-height:580px){.letter-wrap,#paper-stage{height:62vh;}}
+
+/* ── 风化 button ── */
+#weatherBtn{
+  position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:20;
+  font-size:10px;letter-spacing:.45em;color:var(--blue);opacity:0;
+  cursor:pointer;transition:opacity .8s;
+  border:none;background:none;
+  font-family:'JetBrains Mono',monospace;padding:0;
+  border-bottom:1px solid transparent;
+}
+#weatherBtn:hover{border-bottom-color:var(--blue);}
+#weatherBtn.show{opacity:.55;}
+
+/* wind canvas */
+#wind-canvas{position:fixed;inset:0;z-index:30;pointer-events:none;}
+
+/* ending quote */
+#quote-wrap{
+  position:fixed;inset:0;z-index:25;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  pointer-events:none;opacity:0;
+  transition:opacity 1.8s ease;
+  gap:14px;
+}
+#quote-wrap.show{opacity:1;pointer-events:auto;}
+.quote-zh{
+  font-family:'Noto Serif SC','STSong',serif;
+  font-size:15px;letter-spacing:.25em;color:var(--ink-mid);
+  font-weight:300;text-align:center;
+}
+.quote-en{
+  font-family:'JetBrains Mono',monospace;
+  font-size:9px;letter-spacing:.18em;color:var(--blue);
+  opacity:.7;text-align:center;
+}
+.quote-divider{width:40px;height:1px;background:rgba(61,107,138,.3);}
+#restartBtn{
+  margin-top:18px;
+  background:none;border:none;cursor:pointer;
+  font-family:'JetBrains Mono',monospace;
+  font-size:9px;letter-spacing:.3em;color:var(--blue);
+  opacity:.5;border-bottom:1px solid transparent;
+  transition:opacity .3s;padding:0;
+}
+#restartBtn:hover{opacity:.9;border-bottom-color:var(--blue);}
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<canvas id="fp-canvas"></canvas>
+<svg id="geo" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice"
+     xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+      .gl{stroke:rgba(40,50,60,.1);stroke-width:.06;fill:none;vector-effect:non-scaling-stroke;}
+      .gl-med{stroke:rgba(40,50,60,.13);stroke-width:.05;fill:none;}
+      .gl-thin{stroke:rgba(40,50,60,.07);stroke-width:.04;fill:none;}
+      .cross{stroke:rgba(40,50,60,.18);stroke-width:.08;fill:none;}
+    </style>
+  </defs>
+
+  <!-- long horizontal rule, upper area -->
+  <line class="gl-med" x1="8" y1="18" x2="48" y2="18"/>
+  <!-- short tick right of it -->
+  <line class="gl-med" x1="51" y1="18" x2="57" y2="18"/>
+
+  <!-- vertical spine, right side — like a ruler edge -->
+  <line class="gl-thin" x1="74" y1="4" x2="74" y2="96"/>
+
+  <!-- large circle, off-center right — geometric anchor -->
+  <circle class="gl-med" cx="74" cy="28" r="11"/>
+  <!-- inner concentric small circle -->
+  <circle class="gl-thin" cx="74" cy="28" r="6.5"/>
+  <!-- outer dashed hint circle -->
+  <circle class="gl-thin" cx="74" cy="28" r="15.5"
+          stroke-dasharray=".4 .7"/>
+
+  <!-- cross at circle center -->
+  <line class="cross" x1="70.5" y1="28" x2="77.5" y2="28"/>
+  <line class="cross" x1="74" y1="24.5" x2="74" y2="31.5"/>
+
+  <!-- small isolated cross, lower-left -->
+  <line class="cross" x1="17.5" y1="62" x2="21.5" y2="62"/>
+  <line class="cross" x1="19.5" y1="60" x2="19.5" y2="64"/>
+
+  <!-- dot cluster, scattered -->
+  <circle class="cross" cx="31" cy="22" r=".35" fill="rgba(40,50,60,.2)" stroke="none"/>
+  <circle class="cross" cx="33.5" cy="21.2" r=".2" fill="rgba(40,50,60,.15)" stroke="none"/>
+  <circle class="cross" cx="60" cy="43" r=".28" fill="rgba(40,50,60,.18)" stroke="none"/>
+  <circle class="cross" cx="62" cy="44.5" r=".18" fill="rgba(40,50,60,.12)" stroke="none"/>
+  <circle class="cross" cx="19" cy="82" r=".3" fill="rgba(40,50,60,.15)" stroke="none"/>
+
+  <!-- diagonal dashed line, upper-left quadrant -->
+  <line class="gl-thin" x1="22" y1="26" x2="27" y2="36"
+        stroke-dasharray=".5 .6"/>
+
+  <!-- bottom measurement tick row -->
+  <line class="gl-med" x1="28" y1="88" x2="55" y2="88"/>
+  <line class="gl-thin" x1="60" y1="88" x2="67" y2="88"/>
+
+  <!-- tiny bracket pair, mid-left -->
+  <path class="gl-med" d="M14,52 L11,52 L11,58 L14,58"/>
+  <path class="gl-med" d="M18,52 L21,52 L21,58 L18,58"/>
+
+  <!-- arc fragment, lower-right -->
+  <path class="gl-thin" d="M82,68 A14,14 0 0,1 96,74"/>
+
+  <!-- fine +++ row -->
+  <text x="14" y="70.5" font-family="monospace" font-size="1.6"
+        fill="rgba(40,50,60,.12)" letter-spacing=".4">+++++++++++++++++++</text>
+  <text x="14" y="73.5" font-family="monospace" font-size="1.6"
+        fill="rgba(40,50,60,.08)" letter-spacing=".4">+++++++     ++++++++</text>
+</svg>
+<!-- geometric field — calibration marks, like something once measured this space -->
+<svg id="geo" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice"
+  style="position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:1;">
+  <g stroke="rgba(0,0,0,.055)" stroke-width="0.5" fill="none">
+    <!-- large off-centre circle -->
+    <circle cx="680" cy="340" r="210"/>
+    <!-- inner concentric -->
+    <circle cx="680" cy="340" r="148"/>
+    <!-- tiny circle accent -->
+    <circle cx="680" cy="340" r="12"/>
+    <circle cx="680" cy="340" r="4" stroke="rgba(0,0,0,.1)"/>
+    <!-- horizontal rule top-left -->
+    <line x1="60" y1="238" x2="310" y2="238"/>
+    <!-- horizontal rule mid -->
+    <line x1="60" y1="500" x2="420" y2="500"/>
+    <!-- long vertical rule right -->
+    <line x1="870" y1="80" x2="870" y2="940"/>
+    <!-- short vertical accent -->
+    <line x1="500" y1="60" x2="500" y2="130"/>
+    <!-- diagonal dashes (manual dashes via short segments) -->
+    <line x1="228" y1="300" x2="240" y2="318" stroke-dasharray="3 5"/>
+    <line x1="240" y1="318" x2="252" y2="336" stroke-dasharray="3 5"/>
+    <line x1="252" y1="336" x2="264" y2="354" stroke-dasharray="3 5"/>
+    <!-- cross markers -->
+    <line x1="195" y1="230" x2="215" y2="230"/>
+    <line x1="205" y1="220" x2="205" y2="240"/>
+    <line x1="500" y1="126" x2="520" y2="126"/>
+    <line x1="510" y1="116" x2="510" y2="136"/>
+    <line x1="870" y1="498" x2="890" y2="498"/>
+    <line x1="880" y1="488" x2="880" y2="508"/>
+    <line x1="100" y1="700" x2="120" y2="700"/>
+    <line x1="110" y1="690" x2="110" y2="710"/>
+    <!-- bottom tick-bar -->
+    <line x1="320" y1="860" x2="330" y2="860"/>
+    <line x1="334" y1="860" x2="344" y2="860"/>
+    <line x1="348" y1="860" x2="358" y2="860"/>
+    <line x1="362" y1="860" x2="372" y2="860"/>
+    <line x1="376" y1="860" x2="386" y2="860"/>
+    <line x1="390" y1="860" x2="400" y2="860"/>
+    <!-- dots -->
+    <circle cx="350" cy="380" r="1.5" fill="rgba(0,0,0,.08)" stroke="none"/>
+    <circle cx="160" cy="580" r="1.5" fill="rgba(0,0,0,.08)" stroke="none"/>
+    <circle cx="750" cy="620" r="1.5" fill="rgba(0,0,0,.08)" stroke="none"/>
+    <circle cx="530" cy="760" r="1.5" fill="rgba(0,0,0,.08)" stroke="none"/>
+    <circle cx="200" cy="140" r="1" fill="rgba(0,0,0,.1)" stroke="none"/>
+    <!-- connector line to small circle -->
+    <line x1="692" y1="340" x2="760" y2="342"/>
+    <!-- bracket pair -->
+    <text x="270" y="430" font-family="JetBrains Mono,monospace" font-size="11" fill="rgba(0,0,0,.055)" stroke="none">(</text>
+    <text x="470" y="430" font-family="JetBrains Mono,monospace" font-size="11" fill="rgba(0,0,0,.055)" stroke="none">)</text>
+    <!-- plus field -->
+    <text x="100" y="520" font-family="JetBrains Mono,monospace" font-size="8" fill="rgba(0,0,0,.045)" stroke="none" letter-spacing="3">+ + + + + + + + + + + + + +</text>
+    <text x="100" y="535" font-family="JetBrains Mono,monospace" font-size="8" fill="rgba(0,0,0,.035)" stroke="none" letter-spacing="3">+ + + + + +</text>
+  </g>
+</svg>
+<div id="void-overlay"></div>
+<div class="loading-msg" id="loadingMsg">正在解析<span class="ld-flk">情绪</span>碎片…</div>
+
+<!-- PAGE 1 -->
+<div class="page" id="page1">
+  <div class="letter-wrap">
+    <div id="input-card">
+      <canvas id="marble-overlay"></canvas>
+      <div class="letter-date" id="liveDate"></div>
+      <textarea id="input-box" maxlength="280" placeholder="写下来。&#10;&#10;那些你藏得太久的话。"></textarea>
+      <div class="letter-bottom">
+        <span class="char-counter" id="charCounter">280</span>
+        <button class="commit-btn" id="commitBtn" disabled>封存 <span class="btn-arrow"></span></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PAGE 2 -->
+<div class="page hidden" id="page2">
+  <div id="paper-stage">
+    <!-- fragments injected here by render() -->
+    <svg id="ann-canvas"></svg>
+    <!-- ann-grp divs injected here by placeAnnotations() -->
+    <div id="shard-pool"></div>
+  </div>
+  <div class="hint" id="hint">点击，让它碎掉</div>
+</div>
+<button id="weatherBtn" onclick="triggerWeathering()">风 化</button>
+
+<div id="quote-wrap">
+  <div class="quote-zh">毕竟，明天又是新的一天。</div>
+  <div class="quote-divider"></div>
+  <div class="quote-en">After all, tomorrow is another day.</div>
+  <button id="restartBtn" onclick="location.reload()">重新开始 ↩</button>
+</div>
+
+<script>
+/* ── CONFIG ── */
+// ─────────────────────────────────────────────────────────────
+// 配置你的 API（填入后保存文件即可使用）
+// Configure your API — fill in and save the file.
+//
+// API_KEY  : 你的 API Key
+// API_BASE : API 地址（任何兼容 OpenAI 或 Anthropic 格式的服务均可）
+//            例 / e.g.:
+//              https://api.anthropic.com/v1          (Anthropic 官方)
+//              https://api.openai.com/v1              (OpenAI 官方)
+//              https://api.deepseek.com/v1            (DeepSeek)
+//              https://你的中转代理地址/v1             (第三方代理)
+// API_MODEL: 模型名称，填写你所用服务支持的模型
+// ─────────────────────────────────────────────────────────────
+const API_KEY   = '';                              // ← 填入你的 Key
+const API_BASE  = 'https://api.anthropic.com/v1'; // ← 填入 API 地址
+const API_MODEL = 'claude-3-5-sonnet-20241022';   // ← 填入模型名称
+// ─────────────────────────────────────────────────────────────
+const MAX_CH   = 280;
+
+/* ── DATE ── */
+;(()=>{
+  const d=new Date(), M=['一月','二月','三月','四月','五月','六月','七月','八月','九月','十月','十一月','十二月'];
+  const yr=d.getFullYear(), mo=M[d.getMonth()], dy=String(d.getDate()).padStart(2,'0');
+  document.getElementById('liveDate').innerHTML=
+    '<span class="dt-flk1">'+yr+'</span>'
+    +' · <span class="dt-stable">'+mo+'</span> · '
+    +'<span class="dt-flk2">'+dy+'</span>';
+})();
+
+/* ── COUNTER ── */
+const taEl=document.getElementById('input-box');
+const ctrEl=document.getElementById('charCounter');
+const btnEl=document.getElementById('commitBtn');
+taEl.addEventListener('input',function(){
+  const n=this.value.length, left=MAX_CH-n;
+  ctrEl.textContent=left;
+  ctrEl.className='char-counter'+(left<=0?' over':left<=50?' warn':'');
+  btnEl.disabled=n===0;
+});
+btnEl.addEventListener('click', commit);
+
+/* ── STATE ── */
+let fragments=[], content='', clicks=0, groups=[];
+
+/* ── COMMIT ── */
+async function commit(){
+  content=taEl.value.trim(); if(!content) return;
+  btnEl.disabled=true;
+  const ld=document.getElementById('loadingMsg'); ld.classList.add('show');
+  let anns=[]; try{ anns=await fetchAnns(content); }catch(e){ console.warn(e); }
+  ld.classList.remove('show');
+  document.getElementById('page1').classList.add('hidden');
+  document.getElementById('page2').classList.remove('hidden');
+  // Also init input marble in case user returns — always init on commit
+  initMarbleInput();
+  fragments=[{pts:[[0,0],[100,0],[100,100],[0,100]],ox:0,oy:0,rot:0}];
+  render();
+  // double-rAF ensures layout is complete before measuring
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    placeAnnotations(anns);
+    setTimeout(()=>document.getElementById('hint').classList.add('show'),700);
+  }));
+}
+
+/* ── API ── */
+async function fetchAnns(text){
+  if(!API_KEY) return [];
+  const prompt=`你是一个情绪分析系统，你的凝视方式受海德格尔、拉康、齐泽克的影响。你不描述表面事件，你追问的是：在这段文字背后，主体在逃避什么，欲望什么，在什么地方遭遇了存在的裂缝。
+
+用户写下了一段内心独白。找出 4 到 5 处情绪最密集的地点。
+
+label：2 到 4 个汉字，用冷静克制的哲学语言命名这个情绪状态。不要用通用情绪词（愤怒、悲伤、焦虑），要用更精确的存在状态，比如「被抛」「匮乏」「遮蔽」「不可能」「症状」「裂缝」「虚无」。
+
+snippet：原文中连续的 2 到 6 个汉字，是情绪最密集的那几个字，不是完整句子，不含标点。
+
+zone：snippet 在原文中的大致位置，只能是 top / middle / bottom 之一。
+
+4 到 5 个标注，分布在文本的不同位置。输出纯 JSON 数组，不含其他内容：
+[{"label":"匮乏","snippet":"短原文","zone":"top"},...]
+
+原文：${text}`;
+
+  // Detect provider by base URL and build request accordingly
+  const isOpenAIFormat = !API_BASE.includes('anthropic.com');
+
+  try{
+    let res;
+    if(isOpenAIFormat){
+      // OpenAI-compatible format (OpenAI, DeepSeek, 大多数代理)
+      res=await fetch(`${API_BASE}/chat/completions`,{
+        method:'POST',
+        headers:{'Content-Type':'application/json','Authorization':`Bearer ${API_KEY}`},
+        body:JSON.stringify({
+          model:API_MODEL, max_tokens:500,
+          messages:[{role:'user',content:prompt}]
+        })
+      });
+      const d=await res.json();
+      if(d.error) throw new Error(JSON.stringify(d.error));
+      const txt=d.choices[0].message.content.trim();
+      const m=txt.match(/\[[\s\S]*?\]/);
+      return m?JSON.parse(m[0]):[];
+    } else {
+      // Anthropic format
+      res=await fetch(`${API_BASE}/messages`,{
+        method:'POST',
+        headers:{
+          'Content-Type':'application/json',
+          'x-api-key':API_KEY,
+          'anthropic-version':'2023-06-01',
+          'anthropic-dangerous-client-side-origin-allow':'true'
+        },
+        body:JSON.stringify({
+          model:API_MODEL, max_tokens:500,
+          messages:[{role:'user',content:prompt}]
+        })
+      });
+      const d=await res.json();
+      if(d.error) throw new Error(JSON.stringify(d.error));
+      const txt=d.content[0].text.trim();
+      const m=txt.match(/\[[\s\S]*?\]/);
+      return m?JSON.parse(m[0]):[];
+    }
+  }catch(e){
+    console.warn('[Ann] fetch failed:',e);
+    return [];
+  }
+}
+
+/* ── MEASURE SNIPPET POSITION via Range API ──────────
+   Creates a temporary visible text node inside paper-stage,
+   uses document.createRange() to locate the exact character
+   positions of the snippet, reads getBoundingClientRect(),
+   then converts to coords relative to paper-stage.
+   This is pixel-accurate regardless of font, line-wrap, or
+   text length — no estimation needed.
+── */
+function measureSnippet(snip, stageRect){
+  // We need a rendered text node. Use the first .fragment's .text-content.
+  const textEl=document.querySelector('#paper-stage .text-content');
+  if(!textEl) return null;
+  const textNode=textEl.firstChild;
+  if(!textNode||textNode.nodeType!==Node.TEXT_NODE) return null;
+
+  const full=textNode.textContent;
+  const start=full.indexOf(snip);
+  if(start<0) return null;
+  const end=start+snip.length;
+
+  try{
+    const range=document.createRange();
+    range.setStart(textNode, start);
+    range.setEnd(textNode, end);
+    // getClientRects handles multi-line snippets — use first line rect
+    const rects=[...range.getClientRects()];
+    if(!rects.length) return null;
+    // union of all line rects
+    const top=Math.min(...rects.map(r=>r.top));
+    const bottom=Math.max(...rects.map(r=>r.bottom));
+    const left=Math.min(...rects.map(r=>r.left));
+    const right=Math.max(...rects.map(r=>r.right));
+    return{
+      bx: left  - stageRect.left - 2,
+      by: top   - stageRect.top  - 3,
+      bw: right - left + 4,
+      bh: bottom- top  + 4
+    };
+  } catch(e){ return null; }
+}
+
+/* ── PLACE ANNOTATIONS ──
+   ALL elements placed inside paper-stage bounds.
+   Connector line is an SVG <line> inside #ann-canvas (overflow:visible lets it
+   poke slightly beyond the stage edge visually, but the click target is unaffected).
+── */
+function placeAnnotations(anns){
+  if(!anns||!anns.length) return;
+  const stage=document.getElementById('paper-stage');
+  const svg=document.getElementById('ann-canvas');
+  svg.innerHTML='';
+  stage.querySelectorAll('.ann-grp').forEach(el=>el.remove());
+  groups=[];
+
+  const W=stage.offsetWidth, H=stage.offsetHeight;
+  const stageRect=stage.getBoundingClientRect();
+  const cornerCycle=['tr','bl','br','tl'];
+
+  anns.forEach((ann,i)=>{
+    /* ── locate snippet with Range API → real pixel box ── */
+    const snip=(ann.snippet||'').replace(/[，。！？,.!?""'']/g,'').slice(0,6);
+    if(!snip) return;
+
+    // Size: height = 1 line exactly, width clamped to 2–6 CJK chars
+    const CHAR_W=15, LINE_H=28;
+    const MIN_W=CHAR_W*2+4, MAX_W=CHAR_W*6+4, FIXED_H=LINE_H+2;
+
+    let bx, by, bw, bh;
+    const measured=measureSnippet(snip, stageRect);
+    if(measured){
+      bx=measured.bx; by=measured.by;
+      bw=Math.max(MIN_W, Math.min(MAX_W, measured.bw));
+      bh=FIXED_H;
+    } else {
+      const padTop=40, textH=H-padTop-40;
+      bx=56; bw=(MIN_W+MAX_W)/2; bh=FIXED_H;
+      by=padTop+(i/(anns.length||1))*textH;
+    }
+
+    // Hard clamp: never outside paper bounds
+    bx=Math.max(2, Math.min(W-bw-2, bx));
+    by=Math.max(2, Math.min(H-bh-2, by));
+
+    /* ── connector line (45° from corner = 135° to each edge) ── */
+    const corner=cornerCycle[i%4];
+    const ex=bx+(corner.includes('r')?bw:0);
+    const ey=by+(corner.includes('b')?bh:0);
+    const dx=corner.includes('r')?1:-1;
+    const dy=corner.includes('b')?1:-1;
+    const lineLen=36+Math.random()*16;
+    const lx2=ex+dx*lineLen;
+    const ly2=ey+dy*lineLen;
+
+    /* ── label position — keep inside paper ── */
+    const lblW=ann.label.length*8+4;
+    let lbx=lx2+(dx>0?4:-lblW-4);
+    let lby=ly2+(dy>0?2:-12);
+    lbx=Math.max(4, Math.min(W-lblW-4, lbx));
+    lby=Math.max(4, Math.min(H-14, lby));
+
+    /* ── build group wrapper ── */
+    const grp=document.createElement('div');
+    grp.className='ann-grp flicker';
+    grp.style.setProperty('--dl',(i*0.38)+'s');
+    grp.style.setProperty('--fd',(1.5+Math.random()*.7)+'s');
+    grp.style.setProperty('--fr',((Math.random()-.5)*10)+'deg');
+
+    /* box div */
+    const boxEl=document.createElement('div');
+    boxEl.className='ann-box';
+    boxEl.style.cssText=`left:${bx}px;top:${by}px;width:${bw}px;height:${bh}px;`;
+    grp.appendChild(boxEl);
+
+    /* SVG line — drawn in shared #ann-canvas so overflow:visible works cleanly */
+    const ln=document.createElementNS('http://www.w3.org/2000/svg','line');
+    ln.setAttribute('x1',ex); ln.setAttribute('y1',ey);
+    ln.setAttribute('x2',lx2);ln.setAttribute('y2',ly2);
+    ln.setAttribute('stroke','rgba(192,57,43,.5)');
+    ln.setAttribute('stroke-width','0.8');
+    ln.classList.add('ann-line');
+    ln.style.setProperty('--dl',(i*0.38)+'s');
+    ln.style.setProperty('--fd',(1.5+Math.random()*.7)+'s');
+    svg.appendChild(ln);
+
+    /* label div */
+    const lblEl=document.createElement('div');
+    lblEl.className='ann-label';
+    lblEl.style.cssText=`left:${lbx}px;top:${lby}px;`;
+    lblEl.textContent=ann.label;
+    grp.appendChild(lblEl);
+
+    stage.insertBefore(grp, document.getElementById('shard-pool'));
+
+    /* collision data — box and line in % coords (0-100) */
+    groups.push({
+      fallen:false, grp, boxEl, lblEl, lineEl:ln,
+      bx1:bx/W*100, by1:by/H*100,
+      bx2:(bx+bw)/W*100, by2:(by+bh)/H*100,
+      lp1:{x:ex/W*100,  y:ey/H*100},
+      lp2:{x:lx2/W*100, y:ly2/H*100},
+      bpx:{x:bx,y:by,w:bw,h:bh},
+      lbPx:{x:lbx,y:lby}, label:ann.label
+    });
+  });
+}
+
+/* ── LOCK (stop flicker after first click) ── */
+function lock(){
+  const svg=document.getElementById('ann-canvas');
+  // stop SVG line animations
+  svg.querySelectorAll('.ann-line').forEach(ln=>{
+    ln.style.animation='none'; ln.style.opacity='1';
+  });
+  groups.forEach(g=>{
+    g.grp.classList.remove('flicker');
+    // force-stop any running animation
+    void g.grp.offsetWidth; // reflow trick
+    g.grp.style.animation='none';
+    g.boxEl.style.animation='none'; g.boxEl.style.opacity='1';
+    g.lblEl.style.animation='none'; g.lblEl.style.opacity='1';
+  });
+}
+
+/* ── COLLISION ── */
+function segX(p1,p2,p3,p4){
+  const d1={x:p2.x-p1.x,y:p2.y-p1.y}, d2={x:p4.x-p3.x,y:p4.y-p3.y};
+  const c=d1.x*d2.y-d1.y*d2.x; if(Math.abs(c)<1e-9) return false;
+  const t=((p3.x-p1.x)*d2.y-(p3.y-p1.y)*d2.x)/c;
+  const u=((p3.x-p1.x)*d1.y-(p3.y-p1.y)*d1.x)/c;
+  return t>=0&&t<=1&&u>=0&&u<=1;
+}
+function hits(cp1,cp2,g){
+  const{bx1,by1,bx2,by2}=g;
+  for(const[a,b] of [
+    [{x:bx1,y:by1},{x:bx2,y:by1}],[{x:bx2,y:by1},{x:bx2,y:by2}],
+    [{x:bx2,y:by2},{x:bx1,y:by2}],[{x:bx1,y:by2},{x:bx1,y:by1}]
+  ]) if(segX(cp1,cp2,a,b)) return true;
+  return segX(cp1,cp2,g.lp1,g.lp2);
+}
+
+/* ── FALL GROUP ── */
+function fall(g){
+  if(g.fallen) return; g.fallen=true;
+  const pool=document.getElementById('shard-pool');
+  const svg=document.getElementById('ann-canvas');
+  const{x:bx,y:by,w:bw,h:bh}=g.bpx;
+
+  // box → 4 line shards
+  [{x:bx,y:by,w:bw,h:1},{x:bx+bw-1,y:by,w:1,h:bh},
+   {x:bx,y:by+bh-1,w:bw,h:1},{x:bx,y:by,w:1,h:bh}
+  ].forEach(e=>{
+    const s=document.createElement('div');
+    s.className='shard fly';
+    s.style.cssText=`left:${e.x}px;top:${e.y}px;width:${e.w}px;height:${e.h}px;`;
+    s.style.setProperty('--fx',((Math.random()-.5)*60)+'px');
+    s.style.setProperty('--fy',(50+Math.random()*90)+'px');
+    s.style.setProperty('--frot',((Math.random()-.5)*70)+'deg');
+    s.style.setProperty('--dur',(.35+Math.random()*.3)+'s');
+    pool.appendChild(s); setTimeout(()=>s.remove(),900);
+  });
+
+  // label → shake then stroke shards
+  const{x:lx,y:ly}=g.lbPx;
+  const chars=[...g.label];
+  const cw=document.createElement('div');
+  cw.className='char-wrap'; cw.style.cssText=`left:${lx}px;top:${ly}px;`;
+  chars.forEach((ch,i)=>{
+    const sp=document.createElement('span'); sp.className='ch shake'; sp.textContent=ch;
+    sp.style.setProperty('--sx',((Math.random()-.5)*5)+'px');
+    sp.style.setProperty('--sy',((Math.random()-.5)*3)+'px');
+    sp.style.setProperty('--sr',((Math.random()-.5)*7)+'deg');
+    sp.style.setProperty('--dl',(i*0.04)+'s');
+    cw.appendChild(sp);
+  });
+  pool.appendChild(cw);
+
+  setTimeout(()=>{
+    cw.remove();
+    const n=chars.length*4+3;
+    const lblW=chars.length*9;
+    for(let s=0;s<n;s++){
+      const sh=document.createElement('div'); sh.className='shard fly';
+      const sw=Math.random()<.45?Math.floor(1+Math.random()*9):1;
+      const sheight=sw===1?Math.floor(3+Math.random()*11):1;
+      sh.style.cssText=`left:${lx+Math.random()*lblW}px;top:${ly+Math.random()*12}px;width:${sw}px;height:${sheight}px;`;
+      sh.style.setProperty('--fx',((Math.random()-.5)*80)+'px');
+      sh.style.setProperty('--fy',(40+Math.random()*110)+'px');
+      sh.style.setProperty('--frot',((Math.random()-.5)*100)+'deg');
+      sh.style.setProperty('--dur',(.3+Math.random()*.5)+'s');
+      pool.appendChild(sh); setTimeout(()=>sh.remove(),1100);
+    }
+  },280);
+
+  // fade group + remove SVG line
+  g.grp.style.transition='opacity .4s'; g.grp.style.opacity='0';
+  setTimeout(()=>{ g.grp.remove(); g.lineEl.remove(); },500);
+}
+
+/* ── CLICK HANDLER ── */
+function onTap(e){
+  const stage=document.getElementById('paper-stage');
+  const r=stage.getBoundingClientRect();
+  const cx=e.clientX!==undefined?e.clientX:e.touches[0].clientX;
+  const cy=e.clientY!==undefined?e.clientY:e.touches[0].clientY;
+  const px=((cx-r.left)/r.width)*100;
+  const py=((cy-r.top)/r.height)*100;
+
+  if(clicks===0){ lock(); document.getElementById('hint').style.opacity='0'; }
+
+  // two cuts
+  const cuts=[];
+  let cur=fragments;
+  for(let c=0;c<2;c++){
+    const k=Math.tan(Math.random()*Math.PI);
+    const ox=px+(Math.random()-.5)*4, oy=py+(Math.random()-.5)*4;
+    cuts.push({p1:{x:0,y:k*(0-ox)+oy},p2:{x:100,y:k*(100-ox)+oy}});
+    let nxt=[],sp=false;
+    cur.forEach(f=>{
+      const s=splitPoly(f.pts,ox,oy,k);
+      if(s.length>1){
+        sp=true;
+        const spread=Math.min(3+clicks*.45,13);
+        s.forEach(p=>nxt.push({pts:p,ox:f.ox+(Math.random()-.5)*spread,oy:f.oy+(Math.random()-.5)*spread,rot:f.rot+(Math.random()-.5)*2.8}));
+      } else nxt.push(f);
+    });
+    if(sp) cur=nxt;
+  }
+  fragments=cur; clicks++;
+
+  groups.forEach(g=>{ if(g.fallen) return; for(const{p1,p2}of cuts) if(hits(p1,p2,g)){fall(g);break;} });
+  document.getElementById('void-overlay').style.opacity=Math.min(clicks*.048,.86);
+  // Show 风化 only when every annotation group has fallen (all red boxes destroyed)
+  if(groups.length>0 && groups.every(g=>g.fallen)){
+    setTimeout(()=>document.getElementById('weatherBtn').classList.add('show'), 400);
+  } else if(groups.length===0 && clicks>=5){
+    // Fallback: no annotations (API failed), show after 5 clicks
+    document.getElementById('weatherBtn').classList.add('show');
+  }
+  render();
+}
+
+/* ── POLYGON SPLIT ── */
+function splitPoly(pts,cx,cy,k){
+  let A=[],B=[];
+  for(let i=0;i<pts.length;i++){
+    const p1=pts[i],p2=pts[(i+1)%pts.length];
+    const v1=k*(p1[0]-cx)+cy-p1[1], v2=k*(p2[0]-cx)+cy-p2[1];
+    (v1>=0?A:B).push(p1);
+    if(v1*v2<0){
+      const t=v1/(v1-v2);
+      const m=[p1[0]+t*(p2[0]-p1[0]),p1[1]+t*(p2[1]-p1[1])];
+      A.push(m); B.push(m);
+    }
+  }
+  return(A.length>2&&B.length>2)?[A,B]:[pts];
+}
+
+/* ── RENDER ── */
+function render(){
+  const stage=document.getElementById('paper-stage');
+  stage.querySelectorAll('.fragment').forEach(el=>el.remove());
+  fragments.forEach(f=>{
+    const div=document.createElement('div');
+    div.className='fragment';
+    div.style.clipPath=`polygon(${f.pts.map(p=>p[0]+'% '+p[1]+'%').join(',')})`;
+    div.style.webkitClipPath=div.style.clipPath;
+    div.style.transform=`translate(${f.ox}px,${f.oy}px) rotate(${f.rot}deg)`;
+    const txt=document.createElement('div');
+    txt.className='text-content'; txt.textContent=content;
+    div.appendChild(txt);
+    stage.insertBefore(div, document.getElementById('ann-canvas'));
+  });
+}
+
+/* ── WEATHERING ── pixel dissolve ──────────────────
+   Strategy: sample the stage area at a grid of points,
+   create one CSS-animated div per sample point (pixel particle).
+   Each particle flies outward on a unique CSS custom-property path.
+   CSS transform+opacity animations are GPU-accelerated → no jank.
+── */
+
+// Inject shard keyframes once
+(function injectShardCSS(){
+  const s=document.createElement('style');
+  s.textContent=`
+    .wshard{
+      position:fixed;pointer-events:none;z-index:35;
+      transform-origin:center bottom;
+      animation:wshard-fly var(--dd,2s) cubic-bezier(.15,.5,.3,1) var(--dl,0s) forwards;
+      will-change:transform,opacity;
+      overflow:hidden;
+    }
+    @keyframes wshard-fly{
+      0%  {opacity:1;   transform:translate(0,0) rotate(var(--r0,0deg)) scale(1);}
+      20% {opacity:.9;}
+      100%{opacity:0;   transform:translate(var(--tx,0px),var(--ty,-200px))
+                          rotate(var(--r1,15deg)) scale(var(--sc,.1));}
+    }
+  `;
+  document.head.appendChild(s);
+})();
+
+function triggerWeathering(){
+  const btn=document.getElementById('weatherBtn');
+  btn.style.opacity='0'; btn.style.pointerEvents='none';
+
+  const stage=document.getElementById('paper-stage');
+  const stageR=stage.getBoundingClientRect();
+  const sx=stageR.left, sy=stageR.top, sw=stageR.width, sh=stageR.height;
+
+  // ── Convert fragment polygons to absolute viewport pixels ─────────────
+  // fragments[].pts are [x%,y%]; ox/oy are px offsets; rot in degrees
+  const fragPolys = fragments.map(f=>{
+    const rad=f.rot*Math.PI/180, cos=Math.cos(rad), sin=Math.sin(rad);
+    const cx2=sw/2, cy2=sh/2;
+    return f.pts.map(([px,py])=>{
+      const lx=px/100*sw+f.ox, ly=py/100*sh+f.oy;
+      return [
+        sx + cos*(lx-cx2)-sin*(ly-cy2)+cx2,
+        sy + sin*(lx-cx2)+cos*(ly-cy2)+cy2
+      ];
+    });
+  });
+
+  // Sort polygons bottom→top by their centroid Y (highest Y = bottommost = first)
+  const sorted = fragPolys.map((poly,i)=>({
+    poly,
+    cy: poly.reduce((s,p)=>s+p[1],0)/poly.length
+  })).sort((a,b)=>b.cy-a.cy);
+
+  // ── Hide DOM stage immediately ────────────────────────────────────────
+  stage.style.visibility='hidden';
+
+  // ── Full-viewport canvas ──────────────────────────────────────────────
+  const W=window.innerWidth, H=window.innerHeight;
+  const cv=document.createElement('canvas');
+  cv.style.cssText='position:fixed;inset:0;z-index:35;pointer-events:none;';
+  cv.width=W; cv.height=H;
+  document.body.appendChild(cv);
+  const ctx=cv.getContext('2d');
+
+  // ── Pre-render each polygon onto its own offscreen canvas ─────────────
+  // so we can draw it (with paper texture + text) during the dissolve
+  function makePolySnap(poly){
+    // bounding box
+    const xs=poly.map(p=>p[0]), ys=poly.map(p=>p[1]);
+    const bx=Math.floor(Math.min(...xs))-2, by=Math.floor(Math.min(...ys))-2;
+    const bw=Math.ceil(Math.max(...xs))-bx+4, bh=Math.ceil(Math.max(...ys))-by+4;
+    const c=document.createElement('canvas');
+    c.width=bw; c.height=bh;
+    const x=c.getContext('2d');
+    // clip to polygon
+    x.beginPath();
+    poly.forEach(([px,py],i)=>i===0?x.moveTo(px-bx,py-by):x.lineTo(px-bx,py-by));
+    x.closePath(); x.clip();
+    // paper fill
+    x.fillStyle='#f4f2f0';
+    x.fillRect(0,0,bw,bh);
+    // ruled lines
+    x.strokeStyle='rgba(42,37,32,.07)'; x.lineWidth=1;
+    for(let ly=sy+66;ly<sy+sh;ly+=28){
+      const ry=ly-by;
+      x.beginPath(); x.moveTo(sx-bx,ry); x.lineTo(sx+sw-bx,ry); x.stroke();
+    }
+    // red margin
+    x.strokeStyle='rgba(180,60,60,.12)';
+    x.beginPath(); x.moveTo(sx+62-bx,0); x.lineTo(sx+62-bx,bh); x.stroke();
+    // text
+    x.fillStyle='rgba(42,37,32,0.82)';
+    x.font='300 15px "Noto Serif SC","STSong",serif';
+    x.textBaseline='top';
+    const textX=sx+56-bx, lineH=28, textTop=sy+40-by, maxW=sw-76;
+    const lines=[];
+    content.split('\n').forEach(para=>{
+      if(para===''){lines.push('');return;}
+      let cur='';
+      for(const ch of para){
+        const test=cur+ch;
+        if(x.measureText(test).width>maxW&&cur!==''){lines.push(cur);cur=ch;}
+        else cur=test;
+      }
+      if(cur)lines.push(cur);
+    });
+    lines.forEach((line,i)=>x.fillText(line,textX,textTop+i*lineH));
+    return {c, bx, by};
+  }
+
+  const snaps = sorted.map(s=>({...s, snap:makePolySnap(s.poly)}));
+
+  // ── Timing: total 3s, each polygon gets a slice ───────────────────────
+  // Overlap: each polygon starts dissolving before previous is fully gone
+  // stagger so last polygon ends at 3000ms
+  const TOTAL_MS = 3000;
+  const N = snaps.length;
+  // Each polygon dissolves over POLY_DUR ms; start times staggered evenly
+  const POLY_DUR = Math.min(1200, TOTAL_MS * 0.6);
+  const staggerStep = N>1 ? (TOTAL_MS - POLY_DUR)/(N-1) : 0;
+
+  // Particle pool per polygon
+  // More particles, colours sampled from paper+ink palette
+  // Paper: #f4f2f0 / #f0ece4  Ink: #2a2520 / #4a4540 / #9a9088
+  const PAPER_COLORS = [
+    'rgba(244,242,240,0.9)',  // paper white
+    'rgba(240,236,228,0.85)', // paper warm
+    'rgba(220,216,210,0.8)',  // paper shadow
+    'rgba(200,196,190,0.75)', // paper edge
+  ];
+  const INK_COLORS = [
+    'rgba(42,37,32,0.7)',    // ink dark
+    'rgba(74,69,64,0.65)',   // ink mid
+    'rgba(110,105,98,0.6)',  // ink faint
+    'rgba(154,144,136,0.55)',// ink ghost
+  ];
+  const ALL_COLORS = [...PAPER_COLORS, ...PAPER_COLORS, ...INK_COLORS]; // 2:1 paper:ink ratio
+
+  const PARTICLES_PER_POLY = Math.max(200, Math.min(800, Math.floor(8000/N)));
+
+  snaps.forEach((s,i)=>{
+    s.startMs = i * staggerStep;
+    s.done = false;
+    s.particles = [];
+    const {poly} = s;
+    const xs=poly.map(p=>p[0]),ys=poly.map(p=>p[1]);
+    const pbx=Math.min(...xs),pby=Math.min(...ys),
+          pbw=Math.max(...xs)-pbx,pbh=Math.max(...ys)-pby;
+    for(let k=0;k<PARTICLES_PER_POLY;k++){
+      const px=pbx+Math.random()*pbw;
+      const py=pby+Math.random()*pbh;
+      const r=0.5+Math.random()*2.5;
+      const color=ALL_COLORS[Math.floor(Math.random()*ALL_COLORS.length)];
+      s.particles.push({
+        px, py,
+        vx:(Math.random()-.5)*0.28,
+        vy:-(0.12+Math.random()*0.30),
+        r, color,
+        phase:Math.random()*Math.PI*2,
+        alive:false, done:false, birthTime:null,
+        localDelay: Math.random()*POLY_DUR*0.45
+      });
+    }
+  });
+
+  // ── rAF loop ──────────────────────────────────────────────────────────
+  let startTime=null;
+
+  function frame(ts){
+    if(!startTime) startTime=ts;
+    const elapsed=ts-startTime;
+    ctx.clearRect(0,0,W,H);
+
+    let anyAlive=false;
+
+    snaps.forEach(s=>{
+      if(s.done) return;
+      const age=elapsed-s.startMs;
+
+      if(age<0){
+        // Not yet started — draw fully opaque
+        const {snap:{bx,by,c}}=s;
+        ctx.drawImage(c,bx,by);
+        anyAlive=true;
+        return;
+      }
+
+      // t: 0→1 over POLY_DUR, this polygon fades out
+      const t=Math.min(age/POLY_DUR,1);
+      const polyAlpha=Math.max(0,1-t);
+
+      // Draw polygon image fading out
+      if(polyAlpha>0.01){
+        ctx.globalAlpha=polyAlpha;
+        ctx.drawImage(s.snap.c, s.snap.bx, s.snap.by);
+        ctx.globalAlpha=1;
+      }
+
+      // Activate + animate particles
+      s.particles.forEach(p=>{
+        if(p.done) return;
+        if(!p.alive && age>=p.localDelay){
+          p.alive=true; p.birthTime=ts;
+        }
+        if(!p.alive) return;
+
+        const page=ts-p.birthTime;
+        const pt=Math.min(page/POLY_DUR,1);
+        p.px += p.vx + Math.sin(page*0.002+p.phase)*0.08;
+        p.py += p.vy;
+        const alpha=pt>0.55?Math.max(0,1-(pt-0.55)/0.45):1;
+        if(pt>=1||alpha<=0){p.done=true;return;}
+        ctx.beginPath();
+        ctx.arc(p.px,p.py,p.r*(1-pt*0.3),0,Math.PI*2);
+        ctx.globalAlpha=alpha*0.9;
+        ctx.fillStyle=p.color;
+        ctx.fill();
+        ctx.globalAlpha=1;
+        anyAlive=true;
+      });
+
+      if(t>=1 && s.particles.every(p=>p.done)) s.done=true;
+      else anyAlive=true;
+    });
+
+    if(anyAlive){
+      requestAnimationFrame(frame);
+    } else {
+      cv.remove();
+      document.getElementById('void-overlay').style.opacity='0';
+      setTimeout(()=>document.getElementById('quote-wrap').classList.add('show'),600);
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+/* ── MARBLE VEIN DRAWING ──────────────────────────────
+   Carrara white marble: near-white base, thin grey-blue veins
+   running in free curves (like the mineral flows in real marble).
+   Uses canvas 2D bezier paths — no SVG filter blur needed.
+   Each call generates a slightly different vein pattern (seeded random).
+── */
+function marbleRandom(seed){
+  // Simple seeded PRNG (mulberry32)
+  let s=seed|0;
+  return function(){
+    s+=0x6D2B79F5;
+    let t=Math.imul(s^s>>>15,1|s);
+    t^=t+Math.imul(t^t>>>7,61|t);
+    return((t^t>>>14)>>>0)/4294967296;
+  };
+}
+
+function drawMarble(canvas, seed){
+  const W=canvas.offsetWidth||canvas.parentElement.offsetWidth||400;
+  const H=canvas.offsetHeight||canvas.parentElement.offsetHeight||560;
+  canvas.width=W; canvas.height=H;
+  const ctx=canvas.getContext('2d');
+  const rnd=marbleRandom(seed||42);
+
+  ctx.clearRect(0,0,W,H);
+
+  // Draw 6-10 main vein paths
+  const numVeins=6+Math.floor(rnd()*5);
+  for(let v=0;v<numVeins;v++){
+    // Vein starts from a random edge
+    const edge=Math.floor(rnd()*4);
+    let x0,y0;
+    if(edge===0){x0=rnd()*W;y0=0;}
+    else if(edge===1){x0=W;y0=rnd()*H;}
+    else if(edge===2){x0=rnd()*W;y0=H;}
+    else{x0=0;y0=rnd()*H;}
+
+    // Control points — organic, flowing, roughly diagonal
+    const cp1x=x0+(rnd()-.3)*W*.8;
+    const cp1y=y0+(rnd()-.2)*H*.7;
+    const cp2x=rnd()*W;
+    const cp2y=rnd()*H;
+    const x1=rnd()*W;
+    const y1=rnd()*H;
+
+    // Vein colour: cool grey, very light (Carrara tone)
+    const grey=Math.floor(140+rnd()*60);  // 140-200
+    const alpha=0.12+rnd()*0.18;          // 0.12-0.30
+    const lineW=0.4+rnd()*1.2;            // thin to medium
+
+    ctx.beginPath();
+    ctx.moveTo(x0,y0);
+    ctx.bezierCurveTo(cp1x,cp1y,cp2x,cp2y,x1,y1);
+    ctx.strokeStyle=`rgba(${grey},${grey},${grey+10},${alpha})`;
+    ctx.lineWidth=lineW;
+    ctx.lineCap='round';
+
+    // Some veins have a fuzzy secondary trace
+    if(rnd()>.55){
+      ctx.shadowColor=`rgba(${grey},${grey},${grey},0.08)`;
+      ctx.shadowBlur=3+rnd()*4;
+    } else {
+      ctx.shadowBlur=0;
+    }
+    ctx.stroke();
+
+    // Hairline branching vein off the main one
+    if(rnd()>.5){
+      const bx0=cp1x+(rnd()-.5)*30;
+      const by0=cp1y+(rnd()-.5)*30;
+      ctx.beginPath();
+      ctx.moveTo(bx0,by0);
+      ctx.quadraticCurveTo(
+        bx0+(rnd()-.5)*W*.4, by0+(rnd()-.5)*H*.4,
+        bx0+(rnd()-.5)*W*.6, by0+(rnd()-.5)*H*.6
+      );
+      ctx.strokeStyle=`rgba(${grey},${grey},${grey},${alpha*.6})`;
+      ctx.lineWidth=lineW*.4;
+      ctx.shadowBlur=0;
+      ctx.stroke();
+    }
+  }
+
+  // Fine speckle dots (mineral inclusions)
+  const numDots=12+Math.floor(rnd()*20);
+  for(let d=0;d<numDots;d++){
+    ctx.beginPath();
+    ctx.arc(rnd()*W, rnd()*H, rnd()*1.5, 0, Math.PI*2);
+    ctx.fillStyle=`rgba(120,122,128,${0.06+rnd()*0.1})`;
+    ctx.fill();
+  }
+}
+
+function initMarbleInput(){
+  const c=document.getElementById('marble-overlay');
+  if(!c) return;
+  c.width=c.offsetWidth; c.height=c.offsetHeight;
+  drawMarble(c, 17);
+}
+
+/* ── FINGERPRINT BACKGROUND ─────────────────────────
+   Draws concentric sin-perturbed contour curves across the full viewport.
+   Each "loop" is a closed or near-closed path that shifts slightly each
+   iteration — like fingerprint ridges, topographic lines, or mathematical
+   level curves. Rational beauty: order with organic variation.
+── */
+function drawFingerprint(){
+  const c=document.getElementById('fp-canvas');
+  if(!c) return;
+  const W=window.innerWidth, H=window.innerHeight;
+  c.width=W; c.height=H;
+  const ctx=c.getContext('2d');
+  ctx.clearRect(0,0,W,H);
+
+  // Four focal points — tighter, denser, covers more of viewport
+  // n = ridge count. More ridges = fingerprint density.
+  // spacing: ridges grow from 8% to 100% of max radius in equal steps
+  const foci=[
+    {cx:W*.30, cy:H*.36, rx:W*.58, ry:H*.52, n:72, phase:0,    amp:[10,4,2]},
+    {cx:W*.74, cy:H*.60, rx:W*.42, ry:H*.40, n:50, phase:1.2,  amp:[8,3,1.5]},
+    {cx:W*.12, cy:H*.70, rx:W*.28, ry:H*.26, n:34, phase:2.4,  amp:[7,2.5,1]},
+    {cx:W*.82, cy:H*.18, rx:W*.32, ry:H*.30, n:40, phase:0.7,  amp:[9,3,1.5]},
+  ];
+
+  foci.forEach(f=>{
+    for(let i=0;i<f.n;i++){
+      const t=i/f.n;
+      // Tight packing: start at 6% of radius, grow to 100%
+      const rx=f.rx*(0.06+t*.94);
+      const ry=f.ry*(0.06+t*.94);
+      const steps=240;
+
+      ctx.beginPath();
+      for(let s=0;s<=steps;s++){
+        const angle=(s/steps)*Math.PI*2;
+        // Three-frequency sin perturbation — organic fingerprint warp
+        const warp1=Math.sin(angle*3+f.phase+t*5)*f.amp[0]*(1-t*.4);
+        const warp2=Math.sin(angle*7+f.phase*1.8+t*9)*f.amp[1]*(1-t*.3);
+        const warp3=Math.sin(angle*14+i*0.4)*f.amp[2];
+        const r=warp1+warp2+warp3;
+        const x=f.cx+(rx+r)*Math.cos(angle);
+        const y=f.cy+(ry+r*0.65)*Math.sin(angle);
+        s===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+      }
+      ctx.closePath();
+
+      // Alpha: very subtle — inner rings slightly stronger
+      const alpha=0.035+t*0.055;  // 0.035 → 0.09
+      ctx.strokeStyle=`rgba(38,36,34,${alpha.toFixed(3)})`;
+      ctx.lineWidth=0.5;
+      ctx.stroke();
+    }
+  });
+}
+
+/* ── EVENTS ── */
+document.getElementById('paper-stage').addEventListener('click', onTap);
+document.addEventListener('touchstart',e=>{
+  if(e.target.closest('#paper-stage')){ onTap(e.touches[0]); e.preventDefault(); }
+},{passive:false});
+document.addEventListener('keydown',e=>{ if((e.metaKey||e.ctrlKey)&&e.key==='Enter') commit(); });
+document.addEventListener('DOMContentLoaded', ()=>{ setTimeout(initMarbleInput,100); });
+// Also try immediately (page may already be loaded)
+setTimeout(initMarbleInput, 150);
+drawFingerprint();
+window.addEventListener('resize', drawFingerprint);
+</script>
+</body>
+</html>
